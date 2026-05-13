@@ -1,10 +1,11 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { supabase } from './lib/supabase'
 import AuthPage from './pages/Auth/AuthPage'
 import Dashboard from './pages/Dashboard/Dashboard'
 import Schedule from './pages/Schedule/Schedule'
-import AppointmentForm from './pages/AppointmentForm/AppointmentForm'
+import ProfilePage from './pages/Profile/ProfilePage'
+import WorkloadPage from './pages/Workload/WorkloadPage'
 import Layout from './components/Layout'
 
 function App() {
@@ -27,20 +28,22 @@ function App() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="text-gray-600">Загрузка...</div>
+        <div className="text-muted">Загрузка...</div>
       </div>
     )
   }
 
   return (
-    <BrowserRouter>
+    <HashRouter>
       <Routes>
         <Route path="/auth" element={!session ? <AuthPage /> : <Navigate to="/" />} />
         <Route path="/" element={session ? <Layout><Dashboard /></Layout> : <Navigate to="/auth" />} />
         <Route path="/schedule" element={session ? <Layout><Schedule /></Layout> : <Navigate to="/auth" />} />
-        <Route path="/appointment" element={session ? <Layout><AppointmentForm /></Layout> : <Navigate to="/auth" />} />
+        <Route path="/workload" element={session ? <Layout><WorkloadPage /></Layout> : <Navigate to="/auth" />} />
+        <Route path="/profile" element={session ? <Layout><ProfilePage /></Layout> : <Navigate to="/auth" />} />
+        <Route path="*" element={<Navigate to={session ? '/' : '/auth'} />} />
       </Routes>
-    </BrowserRouter>
+    </HashRouter>
   )
 }
 

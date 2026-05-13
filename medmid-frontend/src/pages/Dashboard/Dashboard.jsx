@@ -1,44 +1,105 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
+import { doctorResolveHint, resolveDoctorId } from '../../lib/resolveDoctor'
 import WorkloadChart from '../../components/WorkloadChart'
 
 export default function Dashboard() {
   const [user, setUser] = useState(null)
-  const [doctors, setDoctors] = useState([])
+  const [doctorBanner, setDoctorBanner] = useState('')
+  const [doctorLoad, setDoctorLoad] = useState([])
   const [chartPeriod, setChartPeriod] = useState('day')
+  const [sortBy, setSortBy] = useState('desc')
+  const [nameFilter, setNameFilter] = useState('')
+  const [workloadSeries, setWorkloadSeries] = useState([])
+  const [forecastSeries, setForecastSeries] = useState([])
+  const [kpiCurrent, setKpiCurrent] = useState(0)
+  const [visibleDoctors, setVisibleDoctors] = useState(8)
 
   useEffect(() => {
-    const getUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      setUser(user)
-    }
-    getUser()
+    const loadDashboard = async () => {
+      setDoctorBanner('')
+      const { data: { user: currentUser } } = await supabase.auth.getUser()
+      setUser(currentUser)
 
-    const fetchDoctors = async () => {
-      const { data } = await supabase.from('doctors').select('*')
-      setDoctors(data || [])
+      let resolvedId = null
+      if (currentUser) {
+        try {
+          const resolved = await resolveDoctorId(currentUser)
+          resolvedId = resolved.id
+          if (!resolved.id) {
+            setDoctorBanner(doctorResolveHint(resolved.reason, resolved.detail))
+          } else if (resolved.linked) {
+            setDoctorBanner('Карточка врача привязана к аккаунту по email. График ниже — ваши данные.')
+          }
+        } catch (e) {
+          setDoctorBanner(e.message || String(e))
+        }
+      }
+
+      const { data: doctors = [] } = await supabase.from('doctors').select('id, user_id, full_name')
+      const { data: daily = [] } = await supabase
+        .from('doctor_workload_daily')
+        .select('doctor_id, work_date, kpi_percent, patients_count, minutes_per_patient, working_minutes')
+        .order('work_date', { ascending: false })
+
+      const byDoctor = doctors.map((doc) => {
+        const rows = daily.filter((row) => row.doctor_id === doc.id)
+        const latest = rows[0]
+        const kpi = latest?.kpi_percent ?? 0
+        return {
+          id: doc.id,
+          full_name: doc.full_name,
+          kpi,
+          patients_count: latest?.patients_count ?? 0,
+          minutes_per_patient: latest?.minutes_per_patient ?? 15,
+          working_minutes: latest?.working_minutes ?? 420,
+        }
+      })
+      setDoctorLoad(byDoctor)
+
+      const meRows = resolvedId
+        ? daily
+            .filter((row) => row.doctor_id === resolvedId)
+            .slice(0, 14)
+            .reverse()
+            .map((row, index) => ({ x: index + 1, y: Number(row.kpi_percent || 0), label: row.work_date }))
+        : []
+
+      if (meRows.length > 0) {
+        setWorkloadSeries(meRows)
+        const current = meRows[meRows.length - 1].y
+        setKpiCurrent(current)
+
+        const regression = buildLinearForecast(meRows, 7)
+        setForecastSeries(regression)
+      } else {
+        setWorkloadSeries([])
+        setForecastSeries([])
+        setKpiCurrent(0)
+      }
     }
-    fetchDoctors()
+    loadDashboard()
   }, [])
 
-  const recentAppointments = [
-    { time: '09:30', patient: 'Иванов И.И.', doctor: 'Петрова А.С.' },
-    { time: '10:00', patient: 'Петров П.П.', doctor: 'Сидоров П.А.' },
-    { time: '10:30', patient: 'Сидорова М.И.', doctor: 'Козлова Е.В.' },
-    { time: '11:00', patient: 'Кузнецов А.А.', doctor: 'Иванов И.И.' },
-  ]
+  const filteredDoctors = doctorLoad
+    .filter((doc) => doc.full_name?.toLowerCase().includes(nameFilter.toLowerCase()))
+    .sort((a, b) => (sortBy === 'desc' ? b.kpi - a.kpi : a.kpi - b.kpi))
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-gray-800">Здравствуйте, {user?.email?.split('@')[0] || 'Врач'}!</h1>
-        <p className="text-gray-500 mt-1">Вот что происходит сегодня</p>
+        <h1 className="text-3xl font-bold text-main">Здравствуйте, {user?.email?.split('@')[0] || 'Врач'}!</h1>
+        <p className="text-muted mt-1">Оперативная сводка по загруженности и расписанию</p>
       </div>
 
+      {doctorBanner && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-main">{doctorBanner}</div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl shadow-lg p-6">
+        <div className="app-surface shadow-sm p-6">
           <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-semibold text-gray-800">Моя загруженность</h2>
+            <h2 className="text-xl font-semibold text-main">Моя загруженность</h2>
             <div className="flex space-x-2">
               {['day', 'week', 'month'].map((p) => (
                 <button
@@ -47,7 +108,7 @@ export default function Dashboard() {
                   className={`px-3 py-1 text-sm rounded-full transition ${
                     chartPeriod === p
                       ? 'bg-blue-600 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      : 'field-soft text-muted hover:opacity-90'
                   }`}
                 >
                   {p === 'day' ? 'День' : p === 'week' ? 'Неделя' : 'Месяц'}
@@ -55,24 +116,45 @@ export default function Dashboard() {
               ))}
             </div>
           </div>
-          <WorkloadChart period={chartPeriod} />
-          <div className="mt-4 text-center text-gray-600">
-            Средняя загруженность:{' '}
+          <WorkloadChart period={chartPeriod} actual={workloadSeries} forecast={forecastSeries} />
+          <div className="mt-4 text-center text-muted">
+            Текущий KPI загрузки:{' '}
             <span className="font-bold text-blue-600">
-              {chartPeriod === 'day' ? '58%' : chartPeriod === 'week' ? '62%' : '61%'}
+              {kpiCurrent.toFixed(1)}%
             </span>
           </div>
+          <p className="mt-2 text-xs text-muted">
+            Формула KPI: K = (Tзанято / Tрабочее) * 100%, где Tзанято = число пациентов * норматив времени приема.
+          </p>
         </div>
 
-        <div className="bg-white rounded-xl shadow-lg p-6">
-          <h2 className="text-xl font-semibold text-gray-800 mb-4">Загруженность коллег</h2>
+        <div className="app-surface shadow-sm p-6">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="text-xl font-semibold text-main">Загруженность коллег</h2>
+            <div className="flex items-center gap-2">
+              <input
+                value={nameFilter}
+                onChange={(e) => setNameFilter(e.target.value)}
+                className="field-soft px-2 py-1 text-sm"
+                placeholder="Фильтр по ФИО"
+              />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="field-soft px-2 py-1 text-sm"
+              >
+                <option value="desc">По убыванию</option>
+                <option value="asc">По возрастанию</option>
+              </select>
+            </div>
+          </div>
           <ul className="space-y-4">
-            {doctors.slice(0, 5).map((doc) => {
-              const workload = Math.floor(Math.random() * 60 + 20)
+            {filteredDoctors.slice(0, visibleDoctors).map((doc) => {
+              const workload = Number(doc.kpi || 0)
               return (
                 <li key={doc.id}>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="text-gray-700">{doc.full_name}</span>
+                    <span className="text-main">{doc.full_name}</span>
                     <span className="font-medium text-blue-600">{workload}%</span>
                   </div>
                   <div className="w-full bg-gray-200 rounded-full h-2">
@@ -82,33 +164,34 @@ export default function Dashboard() {
               )
             })}
           </ul>
-          <button className="mt-4 text-blue-600 hover:underline text-sm font-medium">Показать всех →</button>
-        </div>
-      </div>
-
-      <div className="bg-white rounded-xl shadow-lg p-6">
-        <h2 className="text-xl font-semibold text-gray-800 mb-4">Ближайшие записи</h2>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Время</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Пациент</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Врач</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {recentAppointments.map((app, idx) => (
-                <tr key={idx} className="hover:bg-gray-50">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{app.time}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{app.patient}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{app.doctor}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {filteredDoctors.length > visibleDoctors && (
+            <button
+              className="mt-4 text-sm font-medium text-blue-700 hover:text-blue-900"
+              onClick={() => setVisibleDoctors((v) => v + 8)}
+            >
+              Показать ещё
+            </button>
+          )}
         </div>
       </div>
     </div>
   )
+}
+
+function buildLinearForecast(points, horizon = 7) {
+  if (!points.length) return []
+  const n = points.length
+  const sumX = points.reduce((acc, p) => acc + p.x, 0)
+  const sumY = points.reduce((acc, p) => acc + p.y, 0)
+  const sumXY = points.reduce((acc, p) => acc + p.x * p.y, 0)
+  const sumX2 = points.reduce((acc, p) => acc + p.x * p.x, 0)
+  const denominator = (n * sumX2) - (sumX * sumX)
+  const a0 = denominator === 0 ? 0 : ((n * sumXY) - (sumX * sumY)) / denominator
+  const a1 = (sumY - (a0 * sumX)) / n
+
+  return Array.from({ length: horizon }).map((_, index) => {
+    const x = n + index + 1
+    const y = Math.max(0, Math.min(100, (a0 * x) + a1))
+    return { x, y, label: `Прогноз ${index + 1}` }
+  })
 }

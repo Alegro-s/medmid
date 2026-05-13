@@ -1,4 +1,4 @@
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line } from 'recharts'
 
 const dataMap = {
   day: [
@@ -29,17 +29,24 @@ const dataMap = {
   ],
 }
 
-export default function WorkloadChart({ period = 'day' }) {
-  const data = dataMap[period] || dataMap.day
+export default function WorkloadChart({ period = 'day', actual = [], forecast = [] }) {
+  const fallback = dataMap[period] || dataMap.day
+  const merged = actual.length
+    ? [
+        ...actual.map((item) => ({ name: item.label, value: item.y, forecast: null })),
+        ...forecast.map((item) => ({ name: item.label, value: null, forecast: item.y })),
+      ]
+    : fallback
 
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <BarChart data={data} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+      <BarChart data={merged} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
         <CartesianGrid strokeDasharray="3 3" />
         <XAxis dataKey="name" />
         <YAxis unit="%" />
         <Tooltip formatter={(value) => `${value}%`} />
         <Bar dataKey="value" fill="#2563eb" radius={[4, 4, 0, 0]} />
+        <Line type="monotone" dataKey="forecast" stroke="#ef4444" strokeWidth={2} dot={false} />
       </BarChart>
     </ResponsiveContainer>
   )
