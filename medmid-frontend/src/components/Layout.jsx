@@ -1,18 +1,42 @@
+import { useState } from 'react'
 import Sidebar from './Sidebar'
+import WelcomeTour from './WelcomeTour'
+import AnimatedPage from './AnimatedPage'
 
 export default function Layout({ children }) {
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+
   return (
-    <div className="flex min-h-screen bg-transparent">
-      <Sidebar />
-      <main className="flex-1 p-6 md:p-8 overflow-auto">
-        <div className="app-surface px-4 py-3 mb-4 flex items-center justify-between">
+    <div className="app-shell">
+      <WelcomeTour />
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-30 bg-black/30 lg:hidden backdrop-blur-sm"
+          aria-label="Закрыть меню"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <div className="app-main">
+        <header className="app-topbar">
           <div>
-            <h2 className="text-main font-semibold">Рабочее пространство врача</h2>
-            <p className="text-muted text-sm">Актуальные данные и быстрые действия</p>
+            <h2 className="text-main font-semibold m-0">Рабочее пространство врача</h2>
+            <p className="text-muted text-sm m-0 mt-1">CRM: расписание, пациенты, загруженность</p>
           </div>
-        </div>
-        <div className="max-w-7xl mx-auto space-y-4">{children}</div>
-      </main>
+          <button
+            type="button"
+            className="crm-tab lg:hidden px-3"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Открыть меню"
+          >
+            ☰ Меню
+          </button>
+        </header>
+        <AnimatedPage>
+          <div className="max-w-7xl mx-auto space-y-4">{children}</div>
+        </AnimatedPage>
+      </div>
     </div>
   )
 }

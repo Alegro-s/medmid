@@ -42,8 +42,7 @@ export default function Schedule() {
     if (error) {
       let msg = error.message || 'Не удалось загрузить расписание'
       if (msg.includes('permission denied')) {
-        msg +=
-          ' Выполните в Supabase SQL: shared_supabase/migrations/006_authenticated_grants_profiles_insert.sql'
+        msg += ' Обратитесь к администратору системы для настройки доступа.'
       }
       setError(msg)
       setAppointments([])
@@ -55,7 +54,7 @@ export default function Schedule() {
   }, [selectedDoctorId, page])
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    
     fetchAppointments()
   }, [fetchAppointments])
 

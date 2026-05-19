@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { doctorResolveHint, resolveDoctorId } from '../../lib/resolveDoctor'
 import WorkloadChart from '../../components/WorkloadChart'
@@ -14,6 +15,7 @@ export default function Dashboard() {
   const [forecastSeries, setForecastSeries] = useState([])
   const [kpiCurrent, setKpiCurrent] = useState(0)
   const [visibleDoctors, setVisibleDoctors] = useState(8)
+  const [apptStats, setApptStats] = useState({ scheduled: 0, completed: 0, cancelled: 0, today: 0 })
 
   useEffect(() => {
     const loadDashboard = async () => {
@@ -27,9 +29,7 @@ export default function Dashboard() {
           const resolved = await resolveDoctorId(currentUser)
           resolvedId = resolved.id
           if (!resolved.id) {
-            setDoctorBanner(doctorResolveHint(resolved.reason, resolved.detail))
-          } else if (resolved.linked) {
-            setDoctorBanner('Карточка врача привязана к аккаунту по email. График ниже — ваши данные.')
+            setDoctorBanner(doctorResolveHint(resolved.reason))
           }
         } catch (e) {
           setDoctorBanner(e.message || String(e))
@@ -37,6 +37,25 @@ export default function Dashboard() {
       }
 
       const { data: doctors = [] } = await supabase.from('doctors').select('id, user_id, full_name')
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      const todayEnd = new Date(todayStart)
+      todayEnd.setHours(23, 59, 59, 999)
+      let apptQuery = supabase.from('appointments').select('id, status, appointment_time, appointment_date')
+      if (resolvedId) apptQuery = apptQuery.eq('doctor_id', resolvedId)
+      const { data: appts = [] } = await apptQuery
+      const todayCount = appts.filter((a) => {
+        const raw = a.appointment_time || a.appointment_date
+        if (!raw) return false
+        const d = new Date(raw)
+        return d >= todayStart && d <= todayEnd
+      }).length
+      setApptStats({
+        scheduled: appts.filter((a) => a.status === 'scheduled').length,
+        completed: appts.filter((a) => a.status === 'completed').length,
+        cancelled: appts.filter((a) => a.status === 'cancelled').length,
+        today: todayCount,
+      })
       const { data: daily = [] } = await supabase
         .from('doctor_workload_daily')
         .select('doctor_id, work_date, kpi_percent, patients_count, minutes_per_patient, working_minutes')
@@ -45,14 +64,11 @@ export default function Dashboard() {
       const byDoctor = doctors.map((doc) => {
         const rows = daily.filter((row) => row.doctor_id === doc.id)
         const latest = rows[0]
-        const kpi = latest?.kpi_percent ?? 0
         return {
           id: doc.id,
           full_name: doc.full_name,
-          kpi,
+          kpi: latest?.kpi_percent ?? 0,
           patients_count: latest?.patients_count ?? 0,
-          minutes_per_patient: latest?.minutes_per_patient ?? 15,
-          working_minutes: latest?.working_minutes ?? 420,
         }
       })
       setDoctorLoad(byDoctor)
@@ -67,11 +83,8 @@ export default function Dashboard() {
 
       if (meRows.length > 0) {
         setWorkloadSeries(meRows)
-        const current = meRows[meRows.length - 1].y
-        setKpiCurrent(current)
-
-        const regression = buildLinearForecast(meRows, 7)
-        setForecastSeries(regression)
+        setKpiCurrent(meRows[meRows.length - 1].y)
+        setForecastSeries(buildLinearForecast(meRows, 7))
       } else {
         setWorkloadSeries([])
         setForecastSeries([])
@@ -86,57 +99,76 @@ export default function Dashboard() {
     .sort((a, b) => (sortBy === 'desc' ? b.kpi - a.kpi : a.kpi - b.kpi))
 
   return (
-    <div className="space-y-6">
+    <div className="crm-page space-y-6">
       <div>
-        <h1 className="text-3xl font-bold text-main">Здравствуйте, {user?.email?.split('@')[0] || 'Врач'}!</h1>
+        <h1 className="crm-title">Здравствуйте, {user?.email?.split('@')[0] || 'Врач'}!</h1>
         <p className="text-muted mt-1">Оперативная сводка по загруженности и расписанию</p>
       </div>
 
-      {doctorBanner && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-main">{doctorBanner}</div>
-      )}
+      {doctorBanner && <div className="crm-banner">{doctorBanner}</div>}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="app-surface shadow-sm p-6">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-semibold text-main">Моя загруженность</h2>
-            <div className="flex space-x-2">
+      <section className="app-surface p-5">
+        <h2 className="text-lg font-semibold text-main m-0 mb-4">Сводка KPI</h2>
+        <div className="kpi-grid">
+          <div className="kpi-card">
+            <div className="kpi-value">{kpiCurrent.toFixed(0)}%</div>
+            <div className="kpi-label">Моя загруженность</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-value">{apptStats.today}</div>
+            <div className="kpi-label">Врачей в системе</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-value">{filteredDoctors[0]?.kpi?.toFixed(0) ?? '—'}%</div>
+            <div className="kpi-label">Лидер по KPI</div>
+          </div>
+          <div className="kpi-card kpi-card-link">
+            <Link to="/schedule" className="kpi-link">
+              Управление записями →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="app-surface p-5">
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+            <h2 className="text-lg font-semibold text-main m-0">График загрузки</h2>
+            <div className="crm-tab-group">
               {['day', 'week', 'month'].map((p) => (
                 <button
                   key={p}
+                  type="button"
                   onClick={() => setChartPeriod(p)}
-                  className={`px-3 py-1 text-sm rounded-full transition ${
-                    chartPeriod === p
-                      ? 'bg-blue-600 text-white'
-                      : 'field-soft text-muted hover:opacity-90'
-                  }`}
+                  className={`crm-tab ${chartPeriod === p ? 'crm-tab-active' : ''}`}
                 >
                   {p === 'day' ? 'День' : p === 'week' ? 'Неделя' : 'Месяц'}
                 </button>
               ))}
             </div>
           </div>
-          <WorkloadChart period={chartPeriod} actual={workloadSeries} forecast={forecastSeries} />
-          <div className="mt-4 text-center text-muted">
-            Текущий KPI загрузки:{' '}
-            <span className="font-bold text-blue-600">
-              {kpiCurrent.toFixed(1)}%
-            </span>
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            Формула KPI: K = (Tзанято / Tрабочее) * 100%, где Tзанято = число пациентов * норматив времени приема.
+          <WorkloadChart
+            period={chartPeriod}
+            actual={workloadSeries}
+            forecast={forecastSeries}
+            emptyHint={
+              doctorBanner || 'Данные загруженности появятся после записей пациентов на приём.'
+            }
+          />
+          <p className="text-center text-muted mt-4 mb-0">
+            Текущий KPI: <span className="font-bold text-[var(--accent)]">{kpiCurrent.toFixed(1)}%</span>
           </p>
-        </div>
+        </section>
 
-        <div className="app-surface shadow-sm p-6">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="text-xl font-semibold text-main">Загруженность коллег</h2>
+        <section className="app-surface p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg font-semibold text-main m-0">Загруженность коллег</h2>
             <div className="flex items-center gap-2">
               <input
                 value={nameFilter}
                 onChange={(e) => setNameFilter(e.target.value)}
                 className="field-soft px-2 py-1 text-sm"
-                placeholder="Фильтр по ФИО"
+                placeholder="Поиск по ФИО"
               />
               <select
                 value={sortBy}
@@ -148,17 +180,17 @@ export default function Dashboard() {
               </select>
             </div>
           </div>
-          <ul className="space-y-4">
+          <ul className="doctor-load-list">
             {filteredDoctors.slice(0, visibleDoctors).map((doc) => {
               const workload = Number(doc.kpi || 0)
               return (
                 <li key={doc.id}>
                   <div className="flex justify-between text-sm mb-1">
                     <span className="text-main">{doc.full_name}</span>
-                    <span className="font-medium text-blue-600">{workload}%</span>
+                    <span className="font-medium text-[var(--accent)]">{workload}%</span>
                   </div>
-                  <div className="w-full bg-gray-200 rounded-full h-2">
-                    <div className="bg-blue-600 h-2 rounded-full" style={{ width: `${workload}%` }}></div>
+                  <div className="load-bar">
+                    <div className="load-bar-fill" style={{ width: `${Math.min(100, workload)}%` }} />
                   </div>
                 </li>
               )
@@ -166,13 +198,14 @@ export default function Dashboard() {
           </ul>
           {filteredDoctors.length > visibleDoctors && (
             <button
-              className="mt-4 text-sm font-medium text-blue-700 hover:text-blue-900"
+              type="button"
+              className="mt-4 text-sm font-medium text-[var(--accent)]"
               onClick={() => setVisibleDoctors((v) => v + 8)}
             >
               Показать ещё
             </button>
           )}
-        </div>
+        </section>
       </div>
     </div>
   )
@@ -188,10 +221,10 @@ function buildLinearForecast(points, horizon = 7) {
   const denominator = (n * sumX2) - (sumX * sumX)
   const a0 = denominator === 0 ? 0 : ((n * sumXY) - (sumX * sumY)) / denominator
   const a1 = (sumY - (a0 * sumX)) / n
-
   return Array.from({ length: horizon }).map((_, index) => {
     const x = n + index + 1
     const y = Math.max(0, Math.min(100, (a0 * x) + a1))
     return { x, y, label: `Прогноз ${index + 1}` }
   })
 }
+

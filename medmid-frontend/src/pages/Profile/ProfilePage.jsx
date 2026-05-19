@@ -71,6 +71,22 @@ export default function ProfilePage() {
           </div>
         </dl>
       </div>
+      <div className="app-surface shadow-sm p-6">
+        <h2 className="text-lg font-semibold text-main mb-2">Подсказки интерфейса</h2>
+        <p className="text-sm text-muted mb-4">
+          Показать приветственный тур по разделам CRM снова.
+        </p>
+        <button
+          type="button"
+          className="crm-tab px-4 py-2"
+          onClick={() => {
+            localStorage.removeItem('medmid_welcome_seen_v1')
+            window.location.reload()
+          }}
+        >
+          Показать приветствие снова
+        </button>
+      </div>
     </div>
   )
 }

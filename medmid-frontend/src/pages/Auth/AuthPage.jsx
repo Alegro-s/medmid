@@ -1,25 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../../lib/supabase'
-
-function formatSnilsInput(raw) {
-  const d = raw.replace(/\D/g, '').slice(0, 11)
-  if (!d.length) return ''
-  const a = d.slice(0, 3)
-  const b = d.slice(3, 6)
-  const c = d.slice(6, 9)
-  const e = d.slice(9, 11)
-  let out = a
-  if (b.length) out += `-${b}`
-  if (c.length) out += `-${c}`
-  if (e.length) out += ` ${e}`
-  return out
-}
-
-function canonicalSnils(raw) {
-  const d = raw.replace(/\D/g, '')
-  if (d.length !== 11) return null
-  return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6, 9)} ${d.slice(9, 11)}`
-}
+import { resolveDoctorId } from '../../lib/resolveDoctor'
 
 function mapAuthError(msg) {
   const m = (msg || '').toLowerCase()
@@ -35,8 +16,6 @@ export default function AuthPage() {
   const [lastName, setLastName] = useState('')
   const [firstName, setFirstName] = useState('')
   const [middleName, setMiddleName] = useState('')
-  const [birthDate, setBirthDate] = useState('')
-  const [snils, setSnils] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -55,8 +34,12 @@ export default function AuthPage() {
     setError(null)
     setSuccess(null)
     if (isLogin) {
-      const { error: err } = await supabase.auth.signInWithPassword({ email, password })
-      if (err) setError(mapAuthError(err.message))
+      const { data, error: err } = await supabase.auth.signInWithPassword({ email, password })
+      if (err) {
+        setError(mapAuthError(err.message))
+      } else if (data.user) {
+        await resolveDoctorId(data.user)
+      }
     } else {
       if (!lastName.trim() || !firstName.trim()) {
         setError('Укажите фамилию и имя')
@@ -65,17 +48,6 @@ export default function AuthPage() {
       }
       if (password !== confirmPassword) {
         setError('Пароли не совпадают')
-        setLoading(false)
-        return
-      }
-      if (!birthDate) {
-        setError('Укажите дату рождения')
-        setLoading(false)
-        return
-      }
-      const snilsCanon = canonicalSnils(snils)
-      if (!snilsCanon) {
-        setError('СНИЛС: введите 11 цифр')
         setLoading(false)
         return
       }
@@ -96,28 +68,22 @@ export default function AuthPage() {
           last_name: lastName.trim(),
           middle_name: middleName.trim() || null,
           contact_email: email.trim().toLowerCase(),
-          role: 'patient',
+          role: 'doctor',
         }
-        const patientPayload = {
-          user_id: data.user.id,
-          full_name: fullNameTrimmed,
-          birth_date: birthDate,
-          snils: snilsCanon,
-        }
-        const [{ error: profileError }, { error: patientError }] = await Promise.all([
-          supabase.from('profiles').upsert(profilePayload),
-          supabase.from('patients').upsert(patientPayload, { onConflict: 'user_id' }),
-        ])
-        if (profileError || patientError) {
-          setError(profileError?.message || patientError?.message || 'Ошибка сохранения профиля')
+        const { error: profileError } = await supabase.from('profiles').upsert(profilePayload)
+        if (profileError) {
+          setError(profileError.message)
         } else {
-          setSuccess('Аккаунт создан. Подтвердите email и выполните вход.')
-          setIsLogin(true)
+          const resolved = await resolveDoctorId(data.user)
+          if (!resolved.id) {
+            setError('Аккаунт создан, но профиль врача не привязан. Выполните SQL-миграцию 011 в Supabase.')
+          } else {
+            setSuccess('Аккаунт врача создан. Подтвердите email при необходимости и войдите.')
+            setIsLogin(true)
+          }
         }
       } else {
-        setSuccess(
-          'Если включено подтверждение email, проверьте почту и завершите регистрацию по ссылке, затем войдите.',
-        )
+        setSuccess('Проверьте почту для подтверждения, затем войдите.')
         setIsLogin(true)
       }
     }
@@ -125,131 +91,100 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="app-surface shadow-2xl w-full max-w-md p-8">
-        <h1 className="text-3xl font-bold text-center text-main mb-2">medmid</h1>
-        <p className="text-center text-muted mb-6">Помощник врача</p>
+    <div className="auth-page">
+      <div className="auth-card app-surface">
+        <h1 className="auth-title">medmid</h1>
+        <p className="auth-subtitle">CRM для медицинского персонала</p>
 
-        <div className="flex justify-center space-x-4 mb-6">
+        <div className="auth-tabs">
           <button
             type="button"
             onClick={() => setIsLogin(true)}
-            className={`px-4 py-2 text-sm font-medium rounded-full transition ${
-              isLogin ? 'bg-blue-600 text-white' : 'field-soft text-muted hover:opacity-90'
-            }`}
+            className={`auth-tab ${isLogin ? 'auth-tab-active' : ''}`}
           >
             Вход
           </button>
           <button
             type="button"
             onClick={() => setIsLogin(false)}
-            className={`px-4 py-2 text-sm font-medium rounded-full transition ${
-              !isLogin ? 'bg-blue-600 text-white' : 'field-soft text-muted hover:opacity-90'
-            }`}
+            className={`auth-tab ${!isLogin ? 'auth-tab-active' : ''}`}
           >
             Регистрация
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="auth-form">
           {!isLogin && (
             <>
               <div>
-                <label className="block text-sm font-medium text-main mb-1">Фамилия</label>
+                <label className="crm-label">Фамилия</label>
                 <input
                   type="text"
                   required
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
-                  className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+                  className="field-soft w-full py-2 px-3"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-main mb-1">Имя</label>
+                <label className="crm-label">Имя</label>
                 <input
                   type="text"
                   required
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
-                  className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+                  className="field-soft w-full py-2 px-3"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-main mb-1">Отчество (необязательно)</label>
+                <label className="crm-label">Отчество</label>
                 <input
                   type="text"
                   value={middleName}
                   onChange={(e) => setMiddleName(e.target.value)}
-                  className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-main mb-1">Дата рождения</label>
-                <input
-                  type="date"
-                  required
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                  className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-main mb-1">СНИЛС</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  required
-                  placeholder="123-456-789 00"
-                  value={snils}
-                  onChange={(e) => setSnils(formatSnilsInput(e.target.value))}
-                  className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+                  className="field-soft w-full py-2 px-3"
                 />
               </div>
             </>
           )}
           <div>
-            <label className="block text-sm font-medium text-main mb-1">Почта</label>
+            <label className="crm-label">Email</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+              className="field-soft w-full py-2 px-3"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-main mb-1">Пароль</label>
+            <label className="crm-label">Пароль</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+              className="field-soft w-full py-2 px-3"
             />
           </div>
           {!isLogin && (
             <div>
-              <label className="block text-sm font-medium text-main mb-1">Повторите пароль</label>
+              <label className="crm-label">Повторите пароль</label>
               <input
                 type="password"
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full field-soft px-4 py-2 focus:ring-2 focus:ring-blue-400 focus:border-transparent outline-none"
+                className="field-soft w-full py-2 px-3"
               />
             </div>
           )}
 
-          {error && <div className="text-red-500 text-sm bg-red-50 p-2 rounded">{error}</div>}
-          {success && <div className="text-emerald-700 text-sm bg-emerald-50 p-2 rounded">{success}</div>}
+          {error && <div className="auth-error">{error}</div>}
+          {success && <div className="auth-success">{success}</div>}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 rounded-lg transition disabled:opacity-50"
-          >
-            {loading ? 'Загрузка...' : isLogin ? 'Войти' : 'Создать аккаунт'}
+          <button type="submit" disabled={loading} className="btn-primary w-full py-3">
+            {loading ? 'Загрузка…' : isLogin ? 'Войти' : 'Создать аккаунт врача'}
           </button>
         </form>
       </div>

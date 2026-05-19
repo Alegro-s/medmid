@@ -1,0 +1,5 @@
+# Electron / Vite build output
+medmid-frontend/release/
+medmid-frontend/dist/
+**/*.exe
+**/*.blockmap

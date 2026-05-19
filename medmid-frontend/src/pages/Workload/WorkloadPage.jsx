@@ -33,13 +33,9 @@ export default function WorkloadPage() {
         const resolved = await resolveDoctorId(user)
 
         if (!resolved.id) {
-          setMessage(doctorResolveHint(resolved.reason, resolved.detail))
+          setMessage(doctorResolveHint(resolved.reason))
           setLoading(false)
           return
-        }
-
-        if (resolved.linked) {
-          setMessage('Карточка врача привязана к вашему аккаунту по email.')
         }
 
         setDoctorId(resolved.id)
@@ -115,8 +111,7 @@ export default function WorkloadPage() {
       <div>
         <h1 className="text-2xl font-bold text-main">Моя загруженность</h1>
         <p className="text-muted text-sm mt-1">
-          Редактируйте строки по датам. KPI пересчитывается автоматически из полей «пациенты», «минут на приём» и
-          «рабочие минуты». Данные сохраняются в таблицу <code className="text-xs">doctor_workload_daily</code>.
+          Редактируйте строки по датам. Показатель загрузки пересчитывается автоматически после сохранения.
         </p>
       </div>
 
