@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Logs
 logs
 *.log
@@ -31,3 +32,10 @@ win-unpacked
 .env
 .env.*
 !.env.example
+=======
+# Electron / Vite build output
+medmid-frontend/release/
+medmid-frontend/dist/
+**/*.exe
+**/*.blockmap
+>>>>>>> 0894a211a8bb2dda3c77d05768a472f5a9537284
