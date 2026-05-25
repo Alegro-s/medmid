@@ -1,0 +1,20 @@
+{
+  "name": "MedMid — загруженность врачей",
+  "short_name": "MedMid",
+  "description": "CRM контроля загруженности медперсонала",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f9fa",
+  "theme_color": "#4285f4",
+  "orientation": "any",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="MedMid">
+  <rect width="48" height="48" rx="12" fill="#4285F4"/>
+  <path d="M24 10v6M21 13h6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="12" y="28" width="6" height="10" rx="2" fill="#34A853"/>
+  <rect x="21" y="22" width="6" height="16" rx="2" fill="#FBBC04"/>
+  <rect x="30" y="26" width="6" height="12" rx="2" fill="#fff" opacity="0.95"/>
+</svg>
